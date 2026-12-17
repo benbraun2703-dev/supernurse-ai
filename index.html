@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101827">
+<title>SuperNurse AI – Pflege-Assistent</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#151f30;--panel2:#1d2a3e;--text:#f4f7fb;--muted:#a9b7ca;--accent:#69d3b1;--line:#2b3a50}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(160deg,#111d30,#080d16 65%);font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--text);min-height:100vh}
+main{max-width:720px;margin:auto;padding:22px 16px 48px}.top{display:flex;align-items:center;gap:12px;margin:10px 0 24px}.logo{width:48px;height:48px;border-radius:15px;background:#1e3a43;display:grid;place-items:center;font-size:25px}.top h1{font-size:21px;margin:0}.top p{margin:4px 0 0;color:var(--muted);font-size:13px}
+.card{background:rgba(21,31,48,.96);border:1px solid var(--line);border-radius:20px;padding:18px;margin:14px 0;box-shadow:0 12px 35px #0003}
+h2{font-size:17px;margin:0 0 12px}.muted{color:var(--muted);font-size:13px;line-height:1.5}
+.drop{border:1.5px dashed #50647e;border-radius:16px;padding:25px 14px;text-align:center;background:#111b2a}
+.drop strong{display:block;margin:8px 0}.drop input{display:none}.btn{border:0;border-radius:13px;padding:13px 16px;background:var(--accent);color:#08221b;font-weight:750;font-size:15px;cursor:pointer}.btn.secondary{background:#2b3b52;color:#f2f6fb}.btn:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.actions .btn{flex:1}
+#preview{max-width:100%;max-height:340px;display:none;margin:14px auto 0;border-radius:12px}
+textarea{width:100%;min-height:160px;background:#0d1624;color:var(--text);border:1px solid var(--line);border-radius:13px;padding:13px;font:14px/1.5 inherit;resize:vertical}
+.status{font-size:13px;color:var(--muted);margin-top:10px;min-height:20px}.progress{height:6px;background:#26364b;border-radius:99px;overflow:hidden;margin-top:9px;display:none}.bar{height:100%;width:0;background:var(--accent);transition:width .2s}
+.note{border-left:3px solid var(--accent);padding:10px 12px;background:#122a2a;border-radius:0 10px 10px 0;color:#d9f6ec;font-size:13px;line-height:1.5}
+footer{text-align:center;color:#8392a8;font-size:12px;margin-top:22px}
+</style>
+</head>
+<body>
+<main>
+<header class="top"><div class="logo">🩺</div><div><h1>SuperNurse AI</h1><p>Dein Assistent für Pflege-Lernaufgaben</p></div></header>
+
+<section class="card">
+<h2>1. Aufgabe als Screenshot hinzufügen</h2>
+<div class="drop" id="drop">
+  <div style="font-size:30px">📷</div>
+  <strong>Bild auswählen oder hier ablegen</strong>
+  <div class="muted">JPG, PNG oder WEBP · Am iPhone kannst du auch direkt ein Foto auswählen.</div>
+  <button class="btn" id="choose" type="button" style="margin-top:14px">Screenshot auswählen</button>
+  <input id="file" type="file" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
+  <img id="preview" alt="Vorschau des ausgewählten Screenshots">
+</div>
+<div class="actions">
+<button class="btn" id="ocr" disabled>Text aus Bild erkennen</button>
+<button class="btn secondary" id="clear" type="button">Zurücksetzen</button>
+</div>
+<div class="progress" id="progress"><div class="bar" id="bar"></div></div>
+<div class="status" id="status" aria-live="polite">Noch kein Screenshot ausgewählt.</div>
+</section>
+
+<section class="card">
+<h2>2. Erkannte Frage prüfen</h2>
+<p class="muted">Du kannst Erkennungsfehler direkt korrigieren, bevor du den Text weitergibst.</p>
+<textarea id="result" placeholder="Der erkannte Aufgabentext erscheint hier …"></textarea>
+<div class="actions">
+<button class="btn" id="copy" disabled>Aufgabe kopieren</button>
+<button class="btn secondary" id="share" disabled>Teilen</button>
+</div>
+</section>
+
+<section class="card">
+<h2>3. Lösung mit ChatGPT erhalten</h2>
+<div class="note">Diese kostenlose Version erkennt den Text im Screenshot direkt im Browser. Für die fachliche Lösung übergibst du den erkannten Text anschließend an ChatGPT. Es wird kein kostenpflichtiger API-Schlüssel benötigt.</div>
+<div class="actions">
+<button class="btn" id="ask" disabled>Frage an ChatGPT vorbereiten</button>
+</div>
+<p class="muted" style="margin-bottom:0">Der vorbereitete Auftrag bittet um die richtige Antwort, eine kurze Begründung und einen Hinweis, falls die Frage nicht eindeutig ist.</p>
+</section>
+
+<footer>SuperNurse AI · Lernhilfe für Pflegewissen · Bitte Lösungen fachlich prüfen.</footer>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script>
+const file=document.getElementById('file'), choose=document.getElementById('choose'), preview=document.getElementById('preview'), ocr=document.getElementById('ocr'), result=document.getElementById('result'), status=document.getElementById('status'), progress=document.getElementById('progress'), bar=document.getElementById('bar');
+let selected=null;
+function setStatus(s){status.textContent=s}
+choose.addEventListener('click',()=>file.click());
+file.addEventListener('change',()=>{if(file.files && file.files.length) loadFile(file.files[0]);});
+function loadFile(f){if(!f)return;if(!f.type.startsWith('image/')){setStatus('Bitte eine Bilddatei auswählen.');return}selected=f;preview.src=URL.createObjectURL(f);preview.style.display='block';ocr.disabled=false;setStatus('Screenshot bereit. Tippe auf „Text aus Bild erkennen“.')}
+const drop=document.getElementById('drop');
+drop.addEventListener('dragover',e=>{e.preventDefault();drop.style.borderColor='#69d3b1'});
+drop.addEventListener('dragleave',()=>drop.style.borderColor='#50647e');
+drop.addEventListener('drop',e=>{e.preventDefault();drop.style.borderColor='#50647e';loadFile(e.dataTransfer.files?.[0])});
+ocr.addEventListener('click',async()=>{if(!selected)return;if(!window.Tesseract){setStatus('Texterkennung konnte nicht geladen werden. Prüfe deine Internetverbindung und lade die Seite neu.');return}
+ocr.disabled=true;progress.style.display='block';bar.style.width='2%';setStatus('Texterkennung wird gestartet …');
+try{const worker=await Tesseract.createWorker('deu+eng',1,{logger:m=>{if(m.status){setStatus(m.status==='recognizing text'?'Text wird erkannt …':m.status);if(m.progress!=null)bar.style.width=Math.round(m.progress*100)+'%'}}});const {data}=await worker.recognize(selected);await worker.terminate();result.value=(data.text||'').trim();bar.style.width='100%';setStatus(result.value?'Erkennung abgeschlossen. Bitte Text kurz kontrollieren.':'Es wurde kein Text erkannt. Versuche einen schärferen Screenshot.');}
+catch(e){setStatus('Fehler bei der Texterkennung. Prüfe deine Internetverbindung und versuche es erneut.')}finally{ocr.disabled=false;sync() }});
+function promptText(){return 'Bitte löse diese Pflege-Lernaufgabe sorgfältig auf Deutsch. Nenne bei Multiple Choice die richtige(n) Antwort(en), begründe sie kurz und erkläre bei Bedarf, warum andere Optionen falsch sind. Bei offenen Fragen gib eine klare, fachlich korrekte Musterantwort. Wenn Informationen fehlen oder du unsicher bist, sage das ausdrücklich.\n\nAufgabe:\n'+result.value}
+function sync(){const ok=!!result.value.trim();document.getElementById('copy').disabled=!ok;document.getElementById('share').disabled=!ok;document.getElementById('ask').disabled=!ok}
+result.addEventListener('input',sync);
+document.getElementById('copy').onclick=async()=>{try{await navigator.clipboard.writeText(result.value);setStatus('Aufgabentext wurde kopiert.')}catch(e){result.select();setStatus('Text markieren und kopieren.')}};
+document.getElementById('share').onclick=async()=>{if(navigator.share){try{await navigator.share({title:'SuperNurse-Aufgabe',text:result.value})}catch(e){}}else{document.getElementById('copy').click()}};
+document.getElementById('ask').onclick=async()=>{try{await navigator.clipboard.writeText(promptText());setStatus('Fertiger Auftrag wurde kopiert. Öffne ChatGPT und füge ihn ein.');window.open('https://chatgpt.com/','_blank')}catch(e){result.value=promptText();result.select();setStatus('Auftrag steht im Textfeld. Bitte kopieren und in ChatGPT einfügen.')}};
+document.getElementById('clear').onclick=()=>{selected=null;file.value='';preview.removeAttribute('src');preview.style.display='none';result.value='';bar.style.width='0';progress.style.display='none';ocr.disabled=true;sync();setStatus('Zurückgesetzt. Du kannst einen neuen Screenshot auswählen.')};
+</script>
+</body></html>
