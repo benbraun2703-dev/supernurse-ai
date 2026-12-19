@@ -28,15 +28,15 @@ label{display:block;margin:14px 0 5px;color:#93e5cc}button{min-height:44px}
 #msg{color:#93e5cc}#scan{width:100%;margin-top:12px}
 </style>
 <main>
-<header class="top"><div class="logo"><svg width="26" height="26" viewBox="0 0 26 26"><path d="M1 14h6l4-11 5 20 4-9h5" fill="none" stroke="#69d3b1" stroke-width="3" stroke-linejoin="round"/></svg></div><div><h1>SuperNurse <span style="color:#69d3b1">Ben</span></h1><p>Pflege lernen · Screenshot-Scanner</p></div></header>
+<header class="top"><div class="logo"><svg width="26" height="26" viewBox="0 0 26 26"><path d="M1 14h6l4-11 5 20 4-9h5" fill="none" stroke="#69d3b1" stroke-width="3" stroke-linejoin="round"/></svg></div><div><h1>SuperNurse 2.1 <span style="color:#69d3b1">Ben</span></h1><p>Pflege lernen · Screenshot-Scanner</p></div></header>
 <section class="card" id="drop">
 <h2>1. Screenshot auswählen</h2>
 <p class="muted">Dein Bild wird auf diesem Gerät verarbeitet. Verwende nur Lernaufgaben ohne persönliche Daten.</p>
 <input hidden type="file" id="file" accept="image/*">
 <button id="pick" class="btn">Bild auswählen</button>
 <div hidden id="edit">
-<p class="muted">Zieh mit dem Finger einen Rahmen um die Frage oder die Antworten. Zum Scrollen neben das Bild tippen und wischen.</p>
-<button class="btn" hidden id="auto">Automatisch lesen</button><canvas id="view"></canvas>
+<button class="btn" hidden id="auto">Frage lesen</button><p class="muted">Wenn die automatische Erkennung fehlt, zieh mit dem Finger einen Rahmen um die Frage oder die Antworten. Zum Scrollen neben das Bild tippen und wischen.</p>
+<canvas id="view"></canvas>
 <button class="btn secondary" id="full">Ganzes Bild</button>
 <label for="target">Text anhängen an</label>
 <select id="target"><option value="q">Frage</option><option value="a">Antwortmöglichkeiten</option></select>
@@ -60,7 +60,7 @@ label{display:block;margin:14px 0 5px;color:#93e5cc}button{min-height:44px}
 </section>
 <footer>SuperNurse Ben · Lernhilfe für die Pflegeausbildung</footer>
 </main>
-<script src="engine/tesseract.min.js"></script>
+<script src="./tesseract.min.js"></script>
 <script>
 const $=id=>document.getElementById(id), v=$('view'), ctx=v.getContext('2d'), q=$('q'), a=$('a'), input=$('file'), target=$('target');
 let areas;
@@ -73,19 +73,27 @@ function detect(){
    for(let x=Math.floor(w*.08);x<w*.92;x+=4){
     const i=4*(w*y+x);if(test(p[i],p[i+1],p[i+2]))n++;
    }
-   if(n>w*.066){if(first<0)first=y}
+   if(n>w*.036){if(first<0)first=y}
    else if(first>=0){if(y-first>=min)res.push([first,y]);first=-1}
   }return res
  }
- const blue=runs((r,g,b)=>b>185&&b-r>30&&r>125&&g>r,w*.05)[0];
+ const blue=runs((r,g,b)=>b>185&&b-r>30&&r>125&&g>r,w*.022)[0];
  if(!blue)return null;
- const edges=runs((r,g,b)=>b>145&&b-r>80&&g>r,1).filter(t=>t[0]>blue[1]);
- if(edges.length<4||edges.length%2||edges.length>16)return null;
- const areas=[[w*.063,blue[0]+w*.028,w*.802,blue[1]-blue[0]-w*.05]];
+ let left=w,right=0;
+ for(let y=blue[0];y<blue[1];y++)for(let x=0;x<w;x++){
+  const i=4*(y*w+x),r=p[i],g=p[i+1],b=p[i+2];
+  if(b>185&&b-r>30&&r>125&&g>r){left=Math.min(left,x);right=Math.max(right,x)}
+ }
+ const span=right-left;
+ if(span<w*.2)return null;
+ const edges=runs((r,g,b)=>b>145&&b-r>74&&g>r,1).filter(t=>t[0]>blue[1]);
+ const areas=[[left+.018*span,blue[0]+span*.03,span*.935,blue[1]-blue[0]-span*.055]];
+ if(areas[0][3]<10)return null;
+ if(edges.length<4||edges.length%2||edges.length>16)return areas;
  for(let i=0;i<edges.length;i+=2){
   let top=edges[i][1],bottom=edges[i+1][0];
-  if(bottom-top<w*.065)return null;
-  areas.push([w*.064,top+8,w*.87,bottom-top-16])
+  if(bottom-top<span*.065)return areas.slice(0,1);
+  areas.push([left+.023*span,top+8,span*.954,bottom-top-16])
  }
  return areas
 }
@@ -116,20 +124,20 @@ async function load(f){
  if(!f||busy)return;
  const id=++version, temp=new Image(), url=URL.createObjectURL(f);temp.src=url;input.value='';$('edit').hidden=true;
  try{await temp.decode();if(id!==version)return;img=temp;box=start=null;
- v.width=Math.min(img.width,950);v.height=Math.round(v.width*img.height/img.width);draw();areas=detect();$('auto').hidden=!areas;if(areas)$('auto').textContent='Frage und '+(areas.length-1)+' Antworten lesen';
+ v.width=Math.min(img.width,1500);v.height=Math.round(v.width*img.height/img.width);draw();areas=detect();$('auto').hidden=!areas;if(areas)$('auto').textContent=areas.length===1?'Blaue Frage lesen':'Frage und '+(areas.length-1)+' Antworten lesen';
  $('edit').hidden=false;info('Bild bereit. Ohne Rahmen wird das ganze Bild gelesen.')}
  catch{if(id===version)info('Bild konnte nicht geöffnet werden. Versuche PNG oder JPEG.')}
  finally{URL.revokeObjectURL(url)}
 }
 function crop(region=box){
  const [x,y,w,h]=region||[0,0,v.width,v.height], c=document.createElement('canvas');
- const scale=Math.min(1700/w,3200/h,3*img.width/v.width);
+ const scale=Math.min(1700/w,3200/h,4*img.width/v.width);
  c.width=Math.round(w*scale)+40;c.height=Math.round(h*scale)+40;
  const g=c.getContext('2d');g.fillStyle='white';g.fillRect(0,0,c.width,c.height);
  g.drawImage(img,x/v.width*img.width,y/v.height*img.height,w/v.width*img.width,h/v.height*img.height,20,20,c.width-40,c.height-40);
  const d=g.getImageData(20,20,c.width-40,c.height-40),p=d.data;
  let sum=0;
- for(let i=0;i<p.length;i+=4){p[i]=.299*p[i]+.587*p[i+1]+.114*p[i+2];sum+=p[i]}
+ for(let i=0;i<p.length;i+=4){if(region&&region===areas?.[0]&&p[i]>p[i+2]+12){p[i]=172;p[i+1]=197;p[i+2]=230}p[i]=.299*p[i]+.587*p[i+1]+.114*p[i+2];sum+=p[i]}
  const dark=sum*4/p.length<125;
  for(let i=0;i<p.length;i+=4)p[i]=p[i+1]=p[i+2]=((dark?255-p[i]:p[i])-128)*1.35+128;
  g.putImageData(d,20,20);return c
@@ -141,7 +149,7 @@ $('auto').onclick=()=>scan(true);$('scan').onclick=()=>scan(false);async functio
  let worker,timer;
  try{
  const timeout=new Promise((_,reject)=>{timer=setTimeout(reject,60000)});
- const path=new URL('engine/',location.href).href;
+ const path=new URL('./',location.href).href;
  const setup=Tesseract.createWorker('deu',1,{workerPath:path+'worker.min.js',corePath:path+'tesseract-core-lstm.wasm.js',langPath:path.slice(0,-1),cacheMethod:'none',logger:m=>{if(m.status==='recognizing text')info('Lese Text … '+Math.round(100*m.progress)+' %')}});
  worker=await Promise.race([setup,timeout]);
  if(auto){
